@@ -28,9 +28,29 @@ void push_field(std::vector<std::vector<ElemType>>& vec, ::span<SpanElem> const&
     vec.push_back(std::vector<ElemType>(s.mem, s.mem + s.size));
 }
 
-template<typename StorageTuple, typename RefTuple, size_t... Is>
-void push_all(StorageTuple& s, RefTuple& refs, std::index_sequence<Is...>) {
-    (push_field(urd::v2::get<Is>(s), std::get<Is>(refs)), ...);
+template<size_t field_count, size_t index = 0, typename storage_type, typename operation>
+auto append_columns(storage_type& storage, operation& append) {
+    auto& column = urd::v2::get<index>(storage);
+    auto result = append.template operator()<index>(column);
+    if (!result)
+        return result;
+
+    if constexpr (index + 1 < field_count) {
+        struct append_guard {
+            decltype(column) appended_column;
+            bool committed = false;
+
+            ~append_guard() {
+                if (!committed)
+                    appended_column.pop_back();
+            }
+        } guard{column};
+
+        auto remaining = append_columns<field_count, index + 1>(storage, append);
+        guard.committed = static_cast<bool>(remaining);
+        return remaining;
+    }
+    return result;
 }
 
 template<typename StorageTuple, size_t... Is>
@@ -118,8 +138,12 @@ struct struct_container {
     void push_back(T const& t)
         requires std::is_same_v<StoragePolicy, heap_storage>
     {
-        auto refs = urd::reflect::detail::struct_tie<field_count>(const_cast<T&>(t));
-        detail::push_all(storage, refs, std::make_index_sequence<field_count>{});
+        auto refs = urd::reflect::detail::struct_tie<field_count>(t);
+        auto append = [&refs]<size_t index>(auto& column) {
+            detail::push_field(column, std::get<index>(refs));
+            return true;
+        };
+        detail::append_columns<field_count>(storage, append);
     }
 
     void pop_back()
