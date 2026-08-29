@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
+#include <structured_layout/detail/block_reference.hpp>
 #include <structured_layout/detail/element_access.hpp>
 #include <structured_layout/layout.hpp>
 #include <structured_layout/schema.hpp>
@@ -20,6 +22,31 @@ class storage_node;
 
 template<typename type, std::size_t outer_extent, std::size_t inner_extent, typename layout>
 class array_field_storage;
+
+template<typename read>
+struct row_source {
+    read at;
+};
+
+template<typename type>
+struct empty_storage {
+    constexpr empty_storage() = default;
+    template<typename read>
+    constexpr explicit empty_storage(row_source<read>) {}
+
+    constexpr type& operator[](std::size_t) noexcept { std::unreachable(); }
+    constexpr type const& operator[](std::size_t) const noexcept { std::unreachable(); }
+};
+
+template<typename type, std::size_t extent>
+using storage_array = std::conditional_t<extent == 0, empty_storage<type>, std::array<type, extent>>;
+
+template<std::size_t index, typename read>
+constexpr auto field_source(row_source<read> const& rows) {
+    return row_source{[&rows](std::size_t row) -> decltype(auto) {
+        return std::get<index>(urd::tie_members(rows.at(row)));
+    }};
+}
 
 template<auto first, auto... rest, typename type>
 constexpr decltype(auto) access_object(type& value) noexcept;
@@ -161,6 +188,12 @@ template<typename type, std::size_t extent>
 using field_storage_t = decltype(make_field_storage_type<type, extent>(
     std::make_index_sequence<urd::member_count_v<type>>{}));
 
+template<typename type, std::size_t... indices>
+consteval bool has_trivial_columns(std::index_sequence<indices...>) {
+    return ((std::is_trivially_default_constructible_v<member_type_t<type, indices>> &&
+             std::is_trivially_copy_assignable_v<member_type_t<type, indices>>) && ...);
+}
+
 template<auto first, auto... rest, typename type>
 constexpr decltype(auto) access_object(type& value) noexcept {
     static_assert(std::is_same_v<
@@ -177,6 +210,12 @@ template<typename type, std::size_t extent, schema_kind kind>
 class contiguous_storage {
 public:
     using value_type = type;
+
+    constexpr contiguous_storage() requires (extent == 0 || requires { type{}; }) = default;
+
+    template<typename read>
+    constexpr explicit contiguous_storage(row_source<read> rows)
+        : contiguous_storage(rows, std::make_index_sequence<extent>{}) {}
 
     constexpr type& reference(std::size_t index) noexcept {
         return values_[index];
@@ -217,23 +256,50 @@ public:
     }
 
 private:
-    std::array<type, extent> values_{};
+    template<typename read, std::size_t... indices>
+    constexpr contiguous_storage(row_source<read> rows, std::index_sequence<indices...>)
+        : values_{std::move_if_noexcept(rows.at(indices))...} {}
+
+    storage_array<type, extent> values_{};
 };
 
 template<typename type, std::size_t extent>
 class storage_node<type, extent, aos_layout>
-    : public contiguous_storage<type, extent, schema_kind_v<type>> {};
+    : public contiguous_storage<type, extent, schema_kind_v<type>> {
+public:
+    using contiguous_storage<type, extent, schema_kind_v<type>>::contiguous_storage;
+};
 
 template<typename type, std::size_t extent>
     requires (schema_kind_v<type> != schema_kind::record)
 class storage_node<type, extent, soa_layout>
-    : public contiguous_storage<type, extent, schema_kind_v<type>> {};
+    : public contiguous_storage<type, extent, schema_kind_v<type>> {
+public:
+    using contiguous_storage<type, extent, schema_kind_v<type>>::contiguous_storage;
+};
 
 template<typename type, std::size_t extent>
     requires (schema_kind_v<type> == schema_kind::record)
 class storage_node<type, extent, soa_layout> {
+    using field_indices = std::make_index_sequence<urd::member_count_v<type>>;
+
 public:
     using value_type = type;
+
+    constexpr storage_node() requires std::is_trivially_default_constructible_v<type> = default;
+
+    constexpr storage_node()
+        requires (!std::is_trivially_default_constructible_v<type> &&
+                  has_trivial_columns<type>(field_indices{})) {
+        for (std::size_t i = 0; i < extent; ++i)
+            store(i, type{});
+    }
+
+    constexpr storage_node() : storage_node(storage_array<type, extent>{}) {}
+
+    template<typename read>
+    constexpr explicit storage_node(row_source<read> rows)
+        : storage_node(rows, field_indices{}) {}
 
     template<auto first, auto... rest>
     constexpr decltype(auto) get(std::size_t index) noexcept {
@@ -269,6 +335,13 @@ public:
     }
 
 private:
+    constexpr explicit storage_node(storage_array<type, extent>&& rows)
+        : storage_node(row_source{[&rows](std::size_t i) -> type& { return rows[i]; }}) {}
+
+    template<typename read, std::size_t... indices>
+    constexpr storage_node(row_source<read> rows, std::index_sequence<indices...>)
+        : fields_(field_source<indices>(rows)...) {}
+
     template<std::size_t... indices>
     constexpr type load_impl(
         std::size_t index,
@@ -289,51 +362,102 @@ private:
 
 template<typename type, std::size_t extent, std::size_t block_extent>
 class storage_node<type, extent, aosoa_layout<block_extent>> {
+    static constexpr auto full_count = extent / block_extent;
+    static constexpr auto tail_extent = extent % block_extent;
+    using block_type = storage_node<type, block_extent, soa_layout>;
+    using full_blocks = storage_array<block_type, full_count>;
+    using tail_type = storage_node<type, tail_extent, soa_layout>;
+
+    struct blocks_with_tail {
+        full_blocks blocks;
+        tail_type tail;
+    };
+
+    using blocks_type = std::conditional_t<tail_extent == 0, full_blocks,
+        std::conditional_t<full_count == 0, tail_type, blocks_with_tail>>;
+
 public:
     using value_type = type;
 
     static constexpr std::size_t block_count =
-        (extent + block_extent - 1) / block_extent;
+        full_count + (tail_extent != 0);
+
+    constexpr storage_node() = default;
+
+    template<typename read>
+    constexpr explicit storage_node(row_source<read> rows)
+        : blocks_(make_blocks(rows, std::make_index_sequence<full_count>{})) {}
 
     constexpr type& reference(std::size_t index) noexcept
-        requires requires (storage_node<type, block_extent, soa_layout>& block) {
-            block.reference(0);
-        }
+        requires (schema_kind_v<type> != schema_kind::record)
     {
-        return blocks_[index / block_extent].reference(index % block_extent);
+        return with_block(*this, index, [](auto& block, auto i) -> type& {
+            return block.reference(i);
+        });
     }
 
     constexpr type const& reference(std::size_t index) const noexcept
-        requires requires (
-            storage_node<type, block_extent, soa_layout> const& block) {
-            block.reference(0);
-        }
+        requires (schema_kind_v<type> != schema_kind::record)
     {
-        return blocks_[index / block_extent].reference(index % block_extent);
+        return with_block(*this, index, [](auto& block, auto i) -> type const& {
+            return block.reference(i);
+        });
     }
 
     template<auto... members>
     constexpr decltype(auto) get(std::size_t index) noexcept {
-        return blocks_[index / block_extent]
-            .template get<members...>(index % block_extent);
+        return with_block(*this, index, [](auto& block, auto i) -> decltype(auto) {
+            return block.template get<members...>(i);
+        });
     }
 
     template<auto... members>
     constexpr decltype(auto) get(std::size_t index) const noexcept {
-        return blocks_[index / block_extent]
-            .template get<members...>(index % block_extent);
+        return with_block(*this, index, [](auto& block, auto i) -> decltype(auto) {
+            return block.template get<members...>(i);
+        });
     }
 
     constexpr type load(std::size_t index) const {
-        return blocks_[index / block_extent].load(index % block_extent);
+        return with_block(*this, index, [](auto& block, auto i) { return block.load(i); });
     }
 
     constexpr void store(std::size_t index, type const& value) {
-        blocks_[index / block_extent].store(index % block_extent, value);
+        with_block(*this, index, [&value](auto& block, auto i) { block.store(i, value); });
     }
 
 private:
-    std::array<storage_node<type, block_extent, soa_layout>, block_count> blocks_{};
+    template<typename read>
+    static constexpr auto block_rows(row_source<read> const& rows, std::size_t block) {
+        return row_source{[&rows, block](std::size_t i) -> decltype(auto) {
+            return rows.at(block * block_extent + i);
+        }};
+    }
+
+    template<typename read, std::size_t... blocks>
+    static constexpr blocks_type make_blocks(row_source<read> rows, std::index_sequence<blocks...>) {
+        if constexpr (tail_extent == 0)
+            return {block_type(block_rows(rows, blocks))...};
+        else if constexpr (full_count == 0)
+            return tail_type(block_rows(rows, 0));
+        else
+            return {{block_type(block_rows(rows, blocks))...}, tail_type(block_rows(rows, full_count))};
+    }
+
+    template<typename self, typename operation>
+    static constexpr decltype(auto) with_block(self& s, std::size_t i, operation op) {
+        if constexpr (tail_extent == 0) {
+            return op(s.blocks_[i / block_extent], i % block_extent);
+        } else if constexpr (full_count == 0) {
+            return op(s.blocks_, i);
+        } else {
+            return select_block(i >= full_count * block_extent,
+                [&]() -> decltype(auto) { return op(s.blocks_.blocks[i / block_extent], i % block_extent); },
+                [&]() -> decltype(auto) { return op(s.blocks_.tail, i - full_count * block_extent); });
+        }
+    }
+
+    blocks_type blocks_{};
 };
 
 template<
@@ -348,6 +472,15 @@ public:
         storage_node<type, outer_extent * inner_extent, layout>;
 
     static constexpr std::size_t extent = inner_extent;
+
+    constexpr array_field_storage() = default;
+
+    template<typename read>
+    constexpr explicit array_field_storage(row_source<read> rows)
+        : elements_(row_source{[&rows](std::size_t physical) -> decltype(auto) {
+              auto [outer, inner] = logical_indices(physical);
+              return rows.at(outer)[inner];
+          }}) {}
 
     constexpr auto reference(std::size_t outer_index) noexcept {
         return basic_array_field_reference<array_field_storage>{*this, outer_index};
@@ -374,11 +507,9 @@ public:
     }
 
     constexpr value_type load(std::size_t outer_index) const {
-        value_type result{};
-        for (std::size_t inner_index = 0; inner_index < inner_extent; ++inner_index)
-            result[inner_index] =
-                elements_.load(element_index(outer_index, inner_index));
-        return result;
+        return [&]<std::size_t... inner>(std::index_sequence<inner...>) {
+            return value_type{{elements_.load(element_index(outer_index, inner))...}};
+        }(std::make_index_sequence<inner_extent>{});
     }
 
     constexpr void store(std::size_t outer_index, value_type const& value) {
@@ -389,6 +520,23 @@ public:
     }
 
 private:
+    static constexpr std::pair<std::size_t, std::size_t> logical_indices(
+        std::size_t physical) noexcept {
+        if constexpr (inner_extent == 0 || outer_extent == 0) {
+            return {};
+        } else if constexpr (std::is_same_v<layout, aos_layout>) {
+            return {physical / inner_extent, physical % inner_extent};
+        } else if constexpr (std::is_same_v<layout, soa_layout>) {
+            return {physical % outer_extent, physical / outer_extent};
+        } else {
+            constexpr auto block_extent = layout::extent;
+            auto const block_begin = (physical / inner_extent / block_extent) * block_extent;
+            auto const block_size = (std::min)(block_extent, outer_extent - block_begin);
+            auto const offset = physical - block_begin * inner_extent;
+            return {block_begin + offset % block_size, offset / block_size};
+        }
+    }
+
     static constexpr std::size_t element_index(
         std::size_t outer_index,
         std::size_t inner_index) noexcept {

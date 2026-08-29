@@ -1,19 +1,16 @@
 #pragma once
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace urd::reflect::detail {
 
-template<typename T, typename... Args>
-auto aggregate_ctor_probe(std::tuple<Args...>)
-    -> decltype(T(std::declval<Args>()...));
-
-template<typename T, typename ArgTuple, typename = void>
+template<typename type, typename argument_tuple>
 struct is_aggregate_ctor : std::false_type {};
 
-template<typename T, typename ArgTuple>
-struct is_aggregate_ctor<T, ArgTuple,
-    std::void_t<decltype(aggregate_ctor_probe<T>(std::declval<ArgTuple>()))>>
-    : std::true_type {};
+template<typename type, typename... arguments>
+struct is_aggregate_ctor<type, std::tuple<arguments...>>
+    : std::bool_constant<requires { type(std::declval<arguments>()...); } ||
+        (std::is_aggregate_v<type> && requires { type{{std::declval<arguments>()}...}; })> {};
 
 } // namespace urd::reflect::detail
