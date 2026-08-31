@@ -84,13 +84,6 @@ struct field_reference {
         return get();
     }
 
-    constexpr field_reference& operator=(field_reference const& other)
-        requires requires (reference left, reference right) { left = right; }
-    {
-        get() = other.get();
-        return *this;
-    }
-
     template<typename value_type>
     constexpr field_reference& operator=(value_type&& value)
         requires requires (reference target, value_type&& source) {
@@ -98,6 +91,13 @@ struct field_reference {
         }
     {
         get() = std::forward<value_type>(value);
+        return *this;
+    }
+
+    constexpr field_reference& operator=(field_reference const& other)
+        requires requires (reference left, reference right) { left = right; }
+    {
+        get() = other.get();
         return *this;
     }
 
