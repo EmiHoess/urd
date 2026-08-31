@@ -8,6 +8,9 @@ namespace structured_layout::detail {
 template<typename full_reference, typename tail_reference>
 class block_reference;
 
+template<typename reference, auto... members>
+concept has_member_path = requires (reference r) { r.template get<members...>(); };
+
 template<typename full_access, typename tail_access>
 constexpr decltype(auto) select_block(bool tail, full_access full, tail_access last) {
     if constexpr (std::is_same_v<decltype(full()), decltype(last())>) {
@@ -36,7 +39,7 @@ public:
 
     template<auto... members>
     constexpr decltype(auto) get() const noexcept
-        requires requires (full_reference r) { r.template get<members...>(); }
+        requires has_member_path<full_reference, members...>
     {
         return apply([](auto r) -> decltype(auto) { return r.template get<members...>(); });
     }
