@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <iterator>
+#include <tuple>
 #include <type_traits>
 
 #include <structured_layout/array.hpp>
@@ -60,6 +61,11 @@ public:
     explicit named_view(array_type& values) noexcept : values_(&values) {}
     named_view(array_type&&) = delete;
 
+    template<class leaf_type>
+    constexpr auto leaves(urd::storage_order_t order) const {
+        return values_->template leaves<leaf_type>(order);
+    }
+
     auto operator[](std::size_t index) const {
         return detail::make_reference<value_type>((*values_)[index]);
     }
@@ -78,6 +84,7 @@ public:
 
 private:
     array_type* values_;
+    friend constexpr auto urd_storage_fields(named_view const& view) { return std::tie(*view.values_); }
 };
 
 template<typename type, std::size_t extent, typename layout>
@@ -102,6 +109,12 @@ public:
     using value_type = type;
     using layout = layout_type;
     static constexpr std::size_t extent = extent_value;
+
+    template<class leaf_type>
+    constexpr auto leaves(urd::storage_order_t order) & { return values_.template leaves<leaf_type>(order); }
+    template<class leaf_type>
+    constexpr auto leaves(urd::storage_order_t order) const& { return values_.template leaves<leaf_type>(order); }
+    template<class leaf_type> auto leaves(urd::storage_order_t) const&& = delete;
     static_assert(schema_kind_v<type> == schema_kind::record,
                   "named_array requires a record element type");
 
@@ -152,6 +165,7 @@ public:
 private:
     using storage_type = structured_layout::array<type, extent, layout>;
     storage_type values_{};
+    friend constexpr auto urd_storage_member(named_array*) { return &named_array::values_; }
 };
 
 }
