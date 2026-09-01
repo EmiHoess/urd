@@ -8,6 +8,7 @@
 #include <utility>
 
 #include <structured_layout/detail/block_reference.hpp>
+#include <structured_layout/detail/array_indices.hpp>
 #include <structured_layout/detail/element_access.hpp>
 #include <structured_layout/layout.hpp>
 #include <structured_layout/schema.hpp>
@@ -261,6 +262,7 @@ private:
         : values_{std::move_if_noexcept(rows.at(indices))...} {}
 
     storage_array<type, extent> values_{};
+    friend constexpr auto urd_storage_member(contiguous_storage*) { return &contiguous_storage::values_; }
 };
 
 template<typename type, std::size_t extent>
@@ -358,6 +360,7 @@ private:
     }
 
     field_storage_t<type, extent> fields_{};
+    friend constexpr auto urd_storage_member(storage_node*) { return &storage_node::fields_; }
 };
 
 template<typename type, std::size_t extent, std::size_t block_extent>
@@ -371,6 +374,8 @@ class storage_node<type, extent, aosoa_layout<block_extent>> {
     struct blocks_with_tail {
         full_blocks blocks;
         tail_type tail;
+        friend constexpr auto urd_storage_fields(blocks_with_tail& s) { return std::tie(s.blocks, s.tail); }
+        friend constexpr auto urd_storage_fields(blocks_with_tail const& s) { return std::tie(s.blocks, s.tail); }
     };
 
     using blocks_type = std::conditional_t<tail_extent == 0, full_blocks,
@@ -458,6 +463,7 @@ private:
     }
 
     blocks_type blocks_{};
+    friend constexpr auto urd_storage_member(storage_node*) { return &storage_node::blocks_; }
 };
 
 template<
@@ -522,19 +528,7 @@ public:
 private:
     static constexpr std::pair<std::size_t, std::size_t> logical_indices(
         std::size_t physical) noexcept {
-        if constexpr (inner_extent == 0 || outer_extent == 0) {
-            return {};
-        } else if constexpr (std::is_same_v<layout, aos_layout>) {
-            return {physical / inner_extent, physical % inner_extent};
-        } else if constexpr (std::is_same_v<layout, soa_layout>) {
-            return {physical % outer_extent, physical / outer_extent};
-        } else {
-            constexpr auto block_extent = layout::extent;
-            auto const block_begin = (physical / inner_extent / block_extent) * block_extent;
-            auto const block_size = (std::min)(block_extent, outer_extent - block_begin);
-            auto const offset = physical - block_begin * inner_extent;
-            return {block_begin + offset % block_size, offset / block_size};
-        }
+        return array_indices<layout>(physical, outer_extent, inner_extent);
     }
 
     static constexpr std::size_t element_index(
@@ -559,6 +553,7 @@ private:
     }
 
     element_storage_type elements_{};
+    friend constexpr auto urd_storage_member(array_field_storage*) { return &array_field_storage::elements_; }
 };
 
 }

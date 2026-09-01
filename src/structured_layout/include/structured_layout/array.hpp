@@ -5,8 +5,11 @@
 #include <structured_layout/detail/storage.hpp>
 #include <structured_layout/layout.hpp>
 #include <structured_layout/view.hpp>
+#include <urd/storage_order.hpp>
 
 namespace structured_layout {
+
+using urd::storage_order;
 
 template<
     typename type,
@@ -25,6 +28,12 @@ public:
     constexpr std::size_t size() const noexcept {
         return extent;
     }
+
+    template<class leaf_type>
+    constexpr auto leaves(urd::storage_order_t order) & { return urd::leaves<leaf_type>(*this, order); }
+    template<class leaf_type>
+    constexpr auto leaves(urd::storage_order_t order) const& { return urd::leaves<leaf_type>(*this, order); }
+    template<class leaf_type> auto leaves(urd::storage_order_t) const&& = delete;
 
     constexpr auto operator[](std::size_t index) noexcept {
         return basic_element_reference<storage_type>{storage_, index};
@@ -56,6 +65,7 @@ private:
     using storage_type = detail::storage_node<type, extent, layout>;
 
     storage_type storage_{};
+    friend constexpr auto urd_storage_member(array*) { return &array::storage_; }
 };
 
 }

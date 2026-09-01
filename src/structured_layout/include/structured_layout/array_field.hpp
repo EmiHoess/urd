@@ -17,6 +17,7 @@ struct array_field {
     static_assert(is_layout_v<layout>);
 
     std::array<type, extent_value> values;
+    friend constexpr auto urd_storage_member(array_field*) { return &array_field::values; }
 
     constexpr type& operator[](std::size_t index) noexcept {
         return values[index];

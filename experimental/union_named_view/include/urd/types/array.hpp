@@ -10,6 +10,7 @@ struct array {
     using memory_layout = _memory_layout3;
     using _memory_layout = _memory_layout3;
     std::array<T, N> data;
+    friend constexpr auto urd_storage_member(array*) { return &array::data; }
 
     // type aliases
     using value_type      = T;
