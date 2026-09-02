@@ -66,6 +66,15 @@ public:
         return values_->template leaves<leaf_type>(order);
     }
 
+    template<class geometry, std::size_t width>
+    constexpr auto operator[](urd::batch_axis<geometry, 0, width> axis) const {
+        return (*values_)[axis];
+    }
+    template<class path>
+    friend constexpr auto urd_batch_geometry(named_view const& view, path p) {
+        return urd_batch_geometry(*view.values_, p);
+    }
+
     auto operator[](std::size_t index) const {
         return detail::make_reference<value_type>((*values_)[index]);
     }
@@ -117,6 +126,21 @@ public:
     template<class leaf_type> auto leaves(urd::storage_order_t) const&& = delete;
     static_assert(schema_kind_v<type> == schema_kind::record,
                   "named_array requires a record element type");
+
+    template<class geometry, std::size_t width>
+    constexpr auto operator[](urd::batch_axis<geometry, 0, width> axis) & {
+        return values_[axis];
+    }
+    template<class geometry, std::size_t width>
+    constexpr auto operator[](urd::batch_axis<geometry, 0, width> axis) const& {
+        return values_[axis];
+    }
+    template<class geometry, std::size_t width>
+    auto operator[](urd::batch_axis<geometry, 0, width>) const&& = delete;
+    template<class path>
+    friend constexpr auto urd_batch_geometry(named_array const& view, path p) {
+        return urd_batch_geometry(view.values_, p);
+    }
 
     auto operator[](std::size_t index) {
         return detail::make_reference<type>(values_[index]);

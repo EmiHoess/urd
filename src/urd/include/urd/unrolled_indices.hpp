@@ -81,8 +81,12 @@ struct batch_indices_range {
     constexpr auto end() const { return std::default_sentinel; }
 };
 
-template<std::size_t width, auto... members, class owner>
-    requires requires(owner& rows) { rows[std::size_t{}]; }
+template<class owner>
+concept batch_owner = requires { typename owner::value_type; } &&
+    (requires(owner& rows) { urd_batch_geometry(rows, batch_path<>{}); } ||
+     requires(owner& rows) { rows[std::size_t{}]; });
+
+template<std::size_t width, auto... members, batch_owner owner>
 constexpr auto unrolled_indices_with_width(owner& rows) {
     using path = selected_batch_path<typename owner::value_type, members...>;
     static_assert(width > 0);
@@ -94,8 +98,7 @@ constexpr auto unrolled_indices_with_width(owner& rows) {
     }
 }
 
-template<auto... members, class owner>
-    requires requires(owner& rows) { rows[std::size_t{}]; }
+template<auto... members, batch_owner owner>
 constexpr auto unrolled_indices(owner& rows) {
     using path = selected_batch_path<typename owner::value_type, members...>;
     return unrolled_indices_with_width<(path::width ? path::width : 1), members...>(rows);

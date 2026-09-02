@@ -7,6 +7,7 @@
 #include <structured_layout/layout.hpp>
 #include <structured_layout/view.hpp>
 #include <urd/storage_order.hpp>
+#include <urd/batch_proxy.hpp>
 
 namespace structured_layout {
 
@@ -35,6 +36,17 @@ public:
     template<class leaf_type>
     constexpr auto leaves(urd::storage_order_t order) const& { return urd::leaves<leaf_type>(*this, order); }
     template<class leaf_type> auto leaves(urd::storage_order_t) const&& = delete;
+
+    template<class geometry, std::size_t width>
+    constexpr auto operator[](urd::batch_axis<geometry, 0, width> axis) & {
+        return urd::batch_element(*this, axis);
+    }
+    template<class geometry, std::size_t width>
+    constexpr auto operator[](urd::batch_axis<geometry, 0, width> axis) const& {
+        return urd::batch_element(*this, axis);
+    }
+    template<class geometry, std::size_t width>
+    auto operator[](urd::batch_axis<geometry, 0, width>) const&& = delete;
 
     constexpr auto operator[](std::size_t index) noexcept {
         return basic_element_reference<storage_type>{storage_, index};
