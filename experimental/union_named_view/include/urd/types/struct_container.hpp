@@ -1,8 +1,10 @@
 #pragma once
 #include <vector>
 #include <cstddef>
+#include <tuple>
 #include <utility>
 #include <type_traits>
+#include <urd/storage_order.hpp>
 #include <urd/types/struct_container/to_tuple.hpp>
 #include <urd/types/struct_container/ref_policy.hpp>
 #include <urd/meta/reflect/member_count.hpp>
@@ -99,6 +101,43 @@ struct struct_container {
     static_assert(field_count > 0, "T must have at least one field");
 
     storage_type storage;
+
+    template<class leaf_type>
+    auto leaves(urd::storage_order_t order) & { return urd::leaves<leaf_type>(*this, order); }
+    template<class leaf_type>
+    auto leaves(urd::storage_order_t order) const& { return urd::leaves<leaf_type>(*this, order); }
+    template<class leaf_type> auto leaves(urd::storage_order_t) const&& = delete;
+
+    friend constexpr auto urd_storage_member(struct_container*)
+        requires (!std::is_same_v<LayoutPolicy, unified_layout>)
+    { return &struct_container::storage; }
+
+private:
+    template<size_t field_index, class self_type>
+    static auto compacted_field(self_type& self) {
+        auto& column = urd::v2::get<field_index>(self.storage);
+        if constexpr (field_index >= field_count) return std::tie(column.data);
+        else {
+            using deferred = typename detail::storage_type_for<T, N, LayoutPolicy, StoragePolicy>::_deferred;
+            using field = std::tuple_element_t<field_index, deferred>;
+            using packed = decltype(detail::compact_one(std::declval<field const&>()));
+            if constexpr (packed::second_type::size_v == 0) return std::tie(column);
+            else return std::tuple<>{};
+        }
+    }
+
+    template<class self_type, size_t... field_index>
+    static auto compacted_fields(self_type& self, std::index_sequence<field_index...>) {
+        return std::tuple_cat(compacted_field<field_index>(self)...);
+    }
+    friend auto urd_storage_fields(struct_container& self)
+        requires std::is_same_v<LayoutPolicy, unified_layout>
+    { return compacted_fields(self, std::make_index_sequence<storage_type::size_v>{}); }
+    friend auto urd_storage_fields(struct_container const& self)
+        requires std::is_same_v<LayoutPolicy, unified_layout>
+    { return compacted_fields(self, std::make_index_sequence<storage_type::size_v>{}); }
+
+public:
 
     // size() / empty() — constexpr for stack_storage, runtime for heap_storage
     constexpr auto size() const noexcept {

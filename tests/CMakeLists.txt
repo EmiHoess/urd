@@ -16,3 +16,7 @@ add_test(NAME layout_initialization COMMAND layout_initialization)
 add_executable(append_rollback append_rollback.cpp)
 target_link_libraries(append_rollback PRIVATE structured_layout::experimental_union_named_view)
 add_test(NAME append_rollback COMMAND append_rollback)
+
+add_executable(storage_order_dynamic storage_order_dynamic.cpp)
+target_link_libraries(storage_order_dynamic PRIVATE structured_layout::experimental_union_named_view)
+add_test(NAME storage_order_dynamic COMMAND storage_order_dynamic)
