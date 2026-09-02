@@ -1,6 +1,7 @@
 #pragma once
 
 #include <urd/batch_reference.hpp>
+#include <urd/detail/reflected_batch.hpp>
 
 namespace urd {
 
@@ -35,8 +36,15 @@ template<class type, class cursor>
 constexpr auto make_batch_proxy(cursor access) {
     if constexpr (requires { typename batch_array<type>::element; })
         return batch_array_proxy<type, cursor>{access};
-    else if constexpr (std::is_class_v<type> && std::is_aggregate_v<type>)
-        return urd_batch_members(static_cast<type*>(nullptr), batch_fields<cursor>{access});
+    else if constexpr (std::is_class_v<type> && std::is_aggregate_v<type>) {
+        auto fields = batch_fields<cursor>{access};
+#if urd_has_reflection
+        if constexpr (!requires { urd_batch_members(static_cast<type*>(nullptr), fields); })
+            return reflected_batch_record<type, decltype(fields)>::make(fields);
+        else
+#endif
+            return urd_batch_members(static_cast<type*>(nullptr), fields);
+    }
     else
         return batch_leaf<cursor>{access};
 }
