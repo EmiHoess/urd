@@ -3,6 +3,7 @@
 #include <cstddef>
 
 #include <structured_layout/detail/storage.hpp>
+#include <structured_layout/detail/batch_geometry.hpp>
 #include <structured_layout/layout.hpp>
 #include <structured_layout/view.hpp>
 #include <urd/storage_order.hpp>
@@ -65,6 +66,10 @@ private:
     using storage_type = detail::storage_node<type, extent, layout>;
 
     storage_type storage_{};
+    template<class path>
+    friend constexpr auto urd_batch_geometry(array const&, path) {
+        return detail::batch_geometry<type, layout, path>{};
+    }
     friend constexpr auto urd_storage_member(array*) { return &array::storage_; }
 };
 
