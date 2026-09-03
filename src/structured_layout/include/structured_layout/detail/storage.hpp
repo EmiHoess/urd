@@ -211,6 +211,7 @@ template<typename type, std::size_t extent, schema_kind kind>
 class contiguous_storage {
 public:
     using value_type = type;
+    static constexpr std::size_t size = extent;
 
     constexpr contiguous_storage() requires (extent == 0 || requires { type{}; }) = default;
 
@@ -287,6 +288,7 @@ class storage_node<type, extent, soa_layout> {
 
 public:
     using value_type = type;
+    static constexpr std::size_t size = extent;
 
     constexpr storage_node() requires std::is_trivially_default_constructible_v<type> = default;
 
@@ -386,6 +388,11 @@ public:
 
     static constexpr std::size_t block_count =
         full_count + (tail_extent != 0);
+
+    template<class operation>
+    constexpr decltype(auto) visit_block(std::size_t index, operation op) {
+        return with_block(*this, index, op);
+    }
 
     constexpr storage_node() = default;
 
