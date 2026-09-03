@@ -81,7 +81,25 @@ struct batch_cursor {
         else return (value);
     }
 
+    template<std::size_t... dimensions>
+    constexpr bool increment_matched(std::index_sequence<dimensions...>) const {
+        using first_axis = std::tuple_element_t<0, std::tuple<axes...>>;
+        using geometry = typename first_axis::geometry;
+        if constexpr (std::is_same_v<path, typename geometry::selected> &&
+                      ((axes::axis == dimensions && std::is_same_v<typename axes::geometry, geometry>) && ...) &&
+                      requires { urd_batch_increment(*rows, path{}, std::get<0>(indices)); }) {
+            auto first = std::get<0>(indices);
+            if (first.rows == rows->size() &&
+                ((std::get<dimensions>(indices).offset == first.offset &&
+                  std::get<dimensions>(indices).rows == first.rows &&
+                  axes::capacity == first_axis::capacity) && ...))
+                return urd_batch_increment(*rows, path{}, first);
+        }
+        return false;
+    }
+
     constexpr void increment() const requires requires { ++lane(0); } {
+        if (increment_matched(std::index_sequence_for<axes...>{})) return;
         constexpr auto width = std::tuple_element_t<0, std::tuple<axes...>>::capacity;
         if (size() == width) {
             expand_batch<width>([&](auto n) { ++lane(n); });

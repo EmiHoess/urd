@@ -4,6 +4,7 @@
 
 #include <structured_layout/detail/storage.hpp>
 #include <structured_layout/detail/batch_geometry.hpp>
+#include <structured_layout/detail/batch_update.hpp>
 #include <structured_layout/layout.hpp>
 #include <structured_layout/view.hpp>
 #include <urd/storage_order.hpp>
@@ -78,6 +79,12 @@ private:
     using storage_type = detail::storage_node<type, extent, layout>;
 
     storage_type storage_{};
+    template<class path, class axis>
+    friend constexpr bool urd_batch_increment(array& owner, path, axis first) {
+        if constexpr (std::is_same_v<typename axis::geometry, detail::batch_geometry<type, layout, path>>)
+            return detail::increment_batch_node<type, layout, path>(owner.storage_, first);
+        else return false;
+    }
     template<class path>
     friend constexpr auto urd_batch_geometry(array const&, path) {
         return detail::batch_geometry<type, layout, path>{};
