@@ -5,6 +5,7 @@
 #include <utility>
 #include <type_traits>
 #include <urd/storage_order.hpp>
+#include <urd/types/struct_container/batch.hpp>
 #include <urd/types/struct_container/to_tuple.hpp>
 #include <urd/types/struct_container/ref_policy.hpp>
 #include <urd/meta/reflect/member_count.hpp>
@@ -95,12 +96,32 @@ template<typename T, size_t N,
          typename LayoutPolicy  = deferred_layout,
          typename StoragePolicy = stack_storage>
 struct struct_container {
+    using value_type = T;
     using storage_type = detail::storage_type_for_t<T, N, LayoutPolicy, StoragePolicy>;
 
     static constexpr size_t field_count = urd::reflect::member_count_v<T>;
     static_assert(field_count > 0, "T must have at least one field");
 
     storage_type storage;
+
+    template<class geometry, std::size_t width>
+    auto operator[](urd::batch_axis<geometry, 0, width> axis) &
+        requires (!std::is_same_v<LayoutPolicy, unified_layout>)
+    { return urd::batch_element(*this, axis); }
+
+    template<class geometry, std::size_t width>
+    auto operator[](urd::batch_axis<geometry, 0, width> axis) const&
+        requires (!std::is_same_v<LayoutPolicy, unified_layout>)
+    { return urd::batch_element(*this, axis); }
+    template<class geometry, std::size_t width>
+    auto operator[](urd::batch_axis<geometry, 0, width>) const&& = delete;
+
+    friend auto urd_batch_row(struct_container& self, std::size_t row) {
+        return detail::record_column<storage_type>{self.storage, row};
+    }
+    friend auto urd_batch_row(struct_container const& self, std::size_t row) {
+        return detail::record_column<storage_type const>{self.storage, row};
+    }
 
     template<class leaf_type>
     auto leaves(urd::storage_order_t order) & { return urd::leaves<leaf_type>(*this, order); }

@@ -21,6 +21,18 @@ struct array {
     using const_iterator  = typename std::array<T, N>::const_iterator;
 
     static constexpr size_type size() noexcept { return N; }
+    static constexpr size_type extent = N;
+
+    template<class axis>
+    constexpr auto operator[](axis index) & -> decltype(batch_element(*this, index)) {
+        return batch_element(*this, index);
+    }
+    template<class axis>
+    constexpr auto operator[](axis index) const& -> decltype(batch_element(*this, index)) {
+        return batch_element(*this, index);
+    }
+    template<class axis>
+    auto operator[](axis index) const&& -> decltype(batch_element(*this, index)) = delete;
 
     constexpr       reference operator[](size_type i)       noexcept { return data[i]; }
     constexpr const_reference operator[](size_type i) const noexcept { return data[i]; }
