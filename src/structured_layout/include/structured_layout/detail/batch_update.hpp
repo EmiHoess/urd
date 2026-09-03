@@ -58,6 +58,10 @@ constexpr void increment_segment(storage_node<type, n, layout>& node, std::size_
         } else {
             increment_segment<typename path::tail>(field, pos, count);
         }
+    } else if constexpr (stride == 1) {
+        auto* column = std::addressof(node.reference(pos));
+        for (std::size_t i = 0; i < count; ++i)
+            increment_inline<path>(column[i]);
     } else {
         while (count) {
             auto& value = node.reference(pos / stride);
@@ -121,7 +125,10 @@ constexpr bool increment_batch_node(node& storage, axis first) {
             });
         } else increment_segment<path>(storage, first.offset, first.size());
         return true;
-    } else return false;
+    } else {
+        increment_segment<path>(storage, first.offset, first.size());
+        return true;
+    }
 }
 
 }

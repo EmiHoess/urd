@@ -99,13 +99,8 @@ struct batch_cursor {
     }
 
     constexpr void increment() const requires requires { ++lane(0); } {
-        if (increment_matched(std::index_sequence_for<axes...>{})) return;
-        constexpr auto width = std::tuple_element_t<0, std::tuple<axes...>>::capacity;
-        if (size() == width) {
-            expand_batch<width>([&](auto n) { ++lane(n); });
-        } else {
-            for (std::size_t n = 0; n < size(); ++n) ++lane(n);
-        }
+        auto count = size();
+        for (std::size_t n = 0; n < count; ++n) ++lane(n);
     }
 };
 
@@ -116,7 +111,9 @@ struct batch_leaf {
     constexpr std::size_t size() const { return access.size(); }
 
     constexpr batch_leaf operator++() const requires requires { access.increment(); } {
-        access.increment();
+        using indices = decltype(access.indices);
+        if (!access.increment_matched(std::make_index_sequence<std::tuple_size_v<indices>>{}))
+            access.increment();
         return *this;
     }
 };
