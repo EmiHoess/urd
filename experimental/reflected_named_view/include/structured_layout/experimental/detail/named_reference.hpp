@@ -1,6 +1,8 @@
 #pragma once
 
-#if !defined(__cpp_impl_reflection) || __cpp_impl_reflection < 202506L
+#include <urd/detail/reflection_feature.hpp>
+
+#if !urd_has_reflection
 #error "reflected named views require C++26 reflection support"
 #else
 

@@ -58,9 +58,6 @@ function(urd_check_reflection)
     endif()
     check_cxx_source_compiles([=[
         #include <meta>
-        #if !defined(__cpp_impl_reflection) || __cpp_impl_reflection < 202506L
-        #error Reflected views require C++26 reflection support
-        #endif
         union reflected_record;
         consteval {
             std::meta::define_aggregate(^^reflected_record, {

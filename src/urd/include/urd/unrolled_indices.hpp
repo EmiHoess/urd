@@ -61,6 +61,10 @@ struct batch_indices_range {
     struct iterator {
         std::size_t rows;
         std::size_t offset;
+        template<std::size_t... axes>
+        static auto tuple_type(std::index_sequence<axes...>) -> std::tuple<batch_axis<geometry, axes, width>...>;
+        using value_type = decltype(tuple_type(std::make_index_sequence<1 + geometry::selected::axes>{}));
+        using iterator_concept = std::input_iterator_tag;
         constexpr auto operator*() const {
             return [&]<std::size_t... axes>(std::index_sequence<axes...>) {
                 return std::tuple{batch_axis<geometry, axes, width>{rows, offset}...};

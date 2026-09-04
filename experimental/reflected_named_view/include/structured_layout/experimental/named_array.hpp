@@ -8,7 +8,7 @@
 #include <structured_layout/array.hpp>
 #include <structured_layout/experimental/detail/named_reference.hpp>
 
-#if defined(__cpp_impl_reflection) && __cpp_impl_reflection >= 202506L
+#if urd_has_reflection
 
 namespace structured_layout::experimental {
 

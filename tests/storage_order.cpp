@@ -3,7 +3,7 @@
 #if __has_include(<structured_layout/experimental/generated_union/named_array.hpp>)
 #include <structured_layout/experimental/generated_union/named_array.hpp>
 #endif
-#if __has_include(<structured_layout/experimental/named_array.hpp>) && defined(__cpp_impl_reflection)
+#if __has_include(<structured_layout/experimental/named_array.hpp>) && urd_has_reflection
 #include <structured_layout/experimental/named_array.hpp>
 #endif
 
@@ -149,7 +149,7 @@ bool named_arrays() {
     if (!named_rows(generated) || !named_rows(gen::make_named_view(a))) return false;
     if (generated.load(1).y != 5 || a.load(1).x != 2) return false;
 #endif
-#if __has_include(<structured_layout/experimental/named_array.hpp>) && defined(__cpp_impl_reflection) && __cpp_impl_reflection >= 202506L
+#if __has_include(<structured_layout/experimental/named_array.hpp>) && urd_has_reflection
     sl::experimental::named_array<point, 3, sl::soa_layout> reflected;
     sl::array<point, 3, sl::soa_layout> b;
     if (!named_rows(reflected) || !named_rows(sl::experimental::make_named_view(b))) return false;
