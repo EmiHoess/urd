@@ -1,4 +1,5 @@
 #include "schema.hpp"
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -71,7 +72,9 @@ bool measure(rows& values, op run, const char* layout, const char* kernel) {
     run();
     for (auto& ns : samples) {
         auto start = std::chrono::steady_clock::now();
+        std::atomic_signal_fence(std::memory_order_seq_cst);
         run();
+        std::atomic_signal_fence(std::memory_order_seq_cst);
         ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / updates;
     }
     std::uint64_t sum = 0;
@@ -83,17 +86,52 @@ bool measure(rows& values, op run, const char* layout, const char* kernel) {
             static_cast<unsigned long long>(updates), static_cast<unsigned long long>(sum), samples[p]);
     return true;
 }
+template<target t, class rows>
+auto column_pointers(rows& values) {
+    constexpr std::size_t width = t == timestamps ? 4 : t == readings ? 15 :
+        t == flags ? 10 : t == bins ? 30 : 20;
+    std::array<word*, width> pointers{};
+    std::size_t n = 0;
+    columns<t>([&](auto j, auto k, auto l) {
+        pointers[n++] = &leaf<t>(values, 0, j, k, l);
+    });
+    return pointers;
+}
+
 template<target t, class outer, class s, class c> bool compare(const char* layout, bool reverse) {
     using owner = sl::array<station<s,c>, row_count, outer>;
-    for (int run = 0; run < 2; ++run) {
+    constexpr bool native = std::is_same_v<outer, sl::aos_layout>;
+    constexpr bool split = std::is_same_v<outer, sl::soa_layout> &&
+        std::is_same_v<s, sl::soa_layout> && std::is_same_v<c, sl::soa_layout>;
+    constexpr int kernels = native || split ? 3 : 2;
+    for (int n = 0; n < kernels; ++n) {
+        auto run = reverse ? kernels - 1 - n : n;
+        if constexpr (native) {
+            if (run == 2) {
+                auto records = std::make_unique<station<s,c>[]>(row_count);
+                if (!measure<t>(records, [&] { handwritten<t, 1>(records); }, layout, "native")) return false;
+                continue;
+            }
+        }
         auto values = std::make_unique<owner>();
         named_rows named{*values};
+        if constexpr (split) {
+            if (run == 2) {
+                auto pointers = column_pointers<t>(named);
+                auto update = [&] {
+                    for (auto* first : pointers)
+                        for (std::size_t i = 0; i < row_count; ++i) ++first[i];
+                };
+                if (!measure<t>(named, update, layout, "columns")) return false;
+                continue;
+            }
+        }
         constexpr auto block = [] {
             if constexpr (requires { outer::extent; }) return outer::extent;
             else if constexpr (std::is_same_v<outer, sl::soa_layout> && std::is_same_v<s, sl::soa_layout>) return row_count;
             else return std::size_t{1};
         }();
-        if ((run == 1) != reverse) {
+        if (run == 1) {
             if (!measure<t>(named, [&] { batch<t>(*values); }, layout, "batch")) return false;
         } else if (!measure<t>(named, [&] { handwritten<t, block>(named); }, layout, "hand")) return false;
     }
