@@ -147,6 +147,19 @@ int main(int argc, char** argv) {
     using a = sl::aos_layout;
     using s = sl::soa_layout;
     using t = sl::aosoa_layout<4>;
+    if (argc == 2 && std::string_view(argv[1]) == "--identity") {
+#if defined(__EDG_VERSION__)
+        std::printf("EDG %d", __EDG_VERSION__);
+#elif defined(__clang__)
+        std::printf("Clang %s", __clang_version__);
+#elif defined(_MSC_FULL_VER)
+        std::printf("MSVC %d", _MSC_FULL_VER);
+#else
+        std::printf("GCC %s", __VERSION__);
+#endif
+        std::printf(" C++%ld reflection=%d\n", static_cast<long>(__cplusplus), urd_has_reflection);
+        return 0;
+    }
     auto reverse = argc == 2 && std::string_view(argv[1]) == "reverse";
     std::puts("layout,path,kernel,rows,pass,updates,checksum,ns_per_update");
     return suite<a,a,a>("aos/aos/aos", reverse) && suite<s,a,a>("soa/aos/aos", reverse)
