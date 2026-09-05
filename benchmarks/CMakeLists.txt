@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.24)
+project(urd_native_benchmarks LANGUAGES CXX)
+find_package(structured_layout CONFIG REQUIRED)
+add_executable(native_ranges native_ranges.cpp)
+target_link_libraries(native_ranges PRIVATE structured_layout::structured_layout)
+if(DEFINED urd_benchmark_rows)
+    target_compile_definitions(native_ranges PRIVATE urd_benchmark_rows=${urd_benchmark_rows})
+endif()
